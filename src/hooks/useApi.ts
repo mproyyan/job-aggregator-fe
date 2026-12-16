@@ -62,11 +62,21 @@ export function useCrawlerHealth() {
   })
 }
 
+export interface TriggerCrawlVariables {
+  portal?: Portal | 'all'
+  apiKey?: string
+}
+
 export function useTriggerCrawl() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (portal: Portal | 'all' = 'all') => triggerCrawl(portal),
+    mutationFn: (input: Portal | 'all' | TriggerCrawlVariables = 'all') => {
+      if (typeof input === 'string') {
+        return triggerCrawl(input)
+      }
+      return triggerCrawl(input.portal ?? 'all', input.apiKey)
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.crawlers.health })
     },

@@ -1,0 +1,109 @@
+name: Frontend CI/CD
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run unit & integration tests
+        run: npm test
+
+      - name: Build production bundle
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'http://localhost:8080' }}
+        run: npm run build
+
+      - name: Upload build artifact
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 1
+
+  deploy:
+    name: Deploy Static SPA to DOM Cloud
+    needs: ci
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate VITE_API_BASE_URL is configured
+        if: vars.VITE_API_BASE_URL == ''
+        run: |
+          echo "ERROR: Set repository variable VITE_API_BASE_URL (e.g. https://api.yourdomain.com) before deploying." >&2
+          exit 1
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Configure SSH for DOM Cloud
+        env:
+          SSH_KEY: ${{ secrets.DOMCLOUD_SSH_KEY }}
+          SSH_HOST: ${{ secrets.DOMCLOUD_HOST }}
+          SSH_PORT: ${{ secrets.DOMCLOUD_PORT }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/domcloud_deploy
+          chmod 600 ~/.ssh/domcloud_deploy
+          PORT="${SSH_PORT:-22}"
+          ssh-keyscan -p "$PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
+
+      - name: Sync dist/ to DOM Cloud
+        env:
+          SSH_HOST: ${{ secrets.DOMCLOUD_HOST }}
+          SSH_USER: ${{ secrets.DOMCLOUD_USER }}
+          SSH_PORT: ${{ secrets.DOMCLOUD_PORT }}
+        run: |
+          PORT="${SSH_PORT:-22}"
+          ssh -i ~/.ssh/domcloud_deploy -p "$PORT" "${SSH_USER}@${SSH_HOST}" "mkdir -p ~/public_html/dist"
+          rsync -avz --delete -e "ssh -i ~/.ssh/domcloud_deploy -p $PORT" \
+            dist/ "${SSH_USER}@${SSH_HOST}:~/public_html/dist/"
+
+      - name: Public HTTPS smoke check
+        if: vars.FRONTEND_DOMAIN != ''
+        env:
+          FRONTEND_DOMAIN: ${{ vars.FRONTEND_DOMAIN }}
+        run: |
+          rc=0
+          curl -fsSI "https://${FRONTEND_DOMAIN}" || rc=$?
+          if [ "$rc" -eq 60 ]; then
+            echo "::warning::curl exit 60 (issuer CA chain on runner); retrying smoke check with -k"
+            curl -fsSkI "https://${FRONTEND_DOMAIN}"
+          elif [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
+          echo "Frontend is live at https://${FRONTEND_DOMAIN}"

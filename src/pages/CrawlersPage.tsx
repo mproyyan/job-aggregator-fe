@@ -4,6 +4,7 @@ import {
   Cpu,
   Database,
   FileCode2,
+  KeyRound,
   Play,
   RefreshCw,
 } from 'lucide-react'
@@ -20,19 +21,46 @@ import { getOpenApiSpecUrl } from '@/lib/api'
 import { PORTAL_META } from '@/lib/format'
 import type { Portal, TriggerCrawlResponse } from '@/types/api'
 
+const API_KEY_STORAGE_KEY = 'loker.crawlTriggerApiKey'
+
+function loadStoredApiKey(): string {
+  try {
+    return window.sessionStorage.getItem(API_KEY_STORAGE_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
 export function CrawlersPage() {
   const healthz = useHealthz()
   const crawlerHealth = useCrawlerHealth()
   const triggerMutation = useTriggerCrawl()
 
+  const [apiKey, setApiKey] = useState<string>(() => loadStoredApiKey())
   const [pendingTarget, setPendingTarget] = useState<Portal | 'all' | null>(null)
   const [lastQueued, setLastQueued] = useState<TriggerCrawlResponse | null>(null)
+
+  const handleApiKeyChange = (value: string) => {
+    setApiKey(value)
+    try {
+      if (value.trim()) {
+        window.sessionStorage.setItem(API_KEY_STORAGE_KEY, value)
+      } else {
+        window.sessionStorage.removeItem(API_KEY_STORAGE_KEY)
+      }
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }
 
   const handleTrigger = async (target: Portal | 'all') => {
     setPendingTarget(target)
     setLastQueued(null)
     try {
-      const result = await triggerMutation.mutateAsync(target)
+      const result = await triggerMutation.mutateAsync({
+        portal: target,
+        apiKey,
+      })
       setLastQueued(result)
     } catch {
       // Error state is exposed via triggerMutation.error
@@ -67,6 +95,22 @@ export function CrawlersPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex items-center">
+            <KeyRound
+              className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted"
+              aria-hidden="true"
+            />
+            <input
+              type="password"
+              value={apiKey}
+              onChange={(e) => handleApiKeyChange(e.target.value)}
+              placeholder="Trigger API key"
+              aria-label="Crawl trigger API key"
+              autoComplete="off"
+              className="h-9 w-44 rounded-lg border border-hairline bg-surface pl-8 pr-2.5 text-xs text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+            />
+          </div>
+
           <a
             href={getOpenApiSpecUrl()}
             target="_blank"

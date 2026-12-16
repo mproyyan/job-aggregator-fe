@@ -82,6 +82,7 @@ function renderCrawlersApp() {
 
 describe('CrawlersPage integration', () => {
   afterEach(() => {
+    window.sessionStorage.clear()
     vi.restoreAllMocks()
   })
 
@@ -155,5 +156,47 @@ describe('CrawlersPage integration', () => {
         ),
       ).toBeInTheDocument()
     })
+  })
+
+  it('sends entered trigger API key via X-API-Key header', async () => {
+    const user = userEvent.setup()
+    let capturedApiKey: string | null = null
+
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/healthz')) {
+          return new Response(JSON.stringify({ status: 'ok' }), { status: 200 })
+        }
+        if (url.endsWith('/api/health/crawlers')) {
+          return new Response(JSON.stringify(CRAWLER_HEALTH_FIXTURE), {
+            status: 200,
+          })
+        }
+        if (url.endsWith('/api/crawls/trigger') && init?.method === 'POST') {
+          const headers = new Headers(init.headers)
+          capturedApiKey = headers.get('X-API-Key')
+          return new Response(
+            JSON.stringify({ status: 'queued', portals: ['dealls'] }),
+            { status: 202 },
+          )
+        }
+        return new Response('{}', { status: 404 })
+      },
+    )
+
+    vi.stubGlobal('fetch', fetchMock)
+    renderCrawlersApp()
+
+    const keyInput = await screen.findByLabelText('Crawl trigger API key')
+    await user.type(keyInput, 'shared-prod-key')
+
+    const triggerButtons = screen.getAllByRole('button', {
+      name: 'Trigger Crawl',
+    })
+    await user.click(triggerButtons[0])
+
+    expect(await screen.findByText('Crawl seed queued')).toBeInTheDocument()
+    expect(capturedApiKey).toBe('shared-prod-key')
   })
 })

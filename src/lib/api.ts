@@ -174,12 +174,21 @@ export async function getCrawlerHealth(signal?: AbortSignal): Promise<CrawlerHea
 /**
  * Enqueues an on-demand crawl seed for one portal or all portals (`POST /api/crawls/trigger`).
  */
-export async function triggerCrawl(portal: Portal | 'all' = 'all'): Promise<TriggerCrawlResponse> {
+export async function triggerCrawl(
+  portal: Portal | 'all' = 'all',
+  apiKey?: string,
+): Promise<TriggerCrawlResponse> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  }
+  const trimmedKey = apiKey?.trim()
+  if (trimmedKey) {
+    headers['X-API-Key'] = trimmedKey
+  }
+
   const res = await request<TriggerCrawlResponse>('/api/crawls/trigger', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
+    headers,
     body: JSON.stringify({ portal }),
   })
   return {

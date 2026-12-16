@@ -122,4 +122,24 @@ describe('api client', () => {
     })
     expect(response).toEqual({ status: 'queued', portals: ['dealls'] })
   })
+
+  it('sends X-API-Key header when apiKey is provided to triggerCrawl', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ status: 'queued', portals: ['kalibrr'] }),
+        { status: 202, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await triggerCrawl('kalibrr', '  my-secret-key  ')
+    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE_URL}/api/crawls/trigger`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-API-Key': 'my-secret-key',
+      },
+      body: JSON.stringify({ portal: 'kalibrr' }),
+    })
+  })
 })

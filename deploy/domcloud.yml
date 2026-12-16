@@ -1,0 +1,16 @@
+# DOM Cloud one-time setup script for the Frontend SPA instance.
+# Paste this into your frontend website's Deploy tab in the DOM Cloud Portal.
+#
+# GitHub Actions builds the Vite app and syncs dist/ into ~/public_html/dist.
+# NGINX serves static assets directly and falls back to /index.html for React Router routes.
+
+source: clear
+
+nginx:
+  root: public_html/dist
+  locations:
+    - match: /
+      try_files: $uri $uri/ /index.html
+
+commands:
+  - mkdir -p ~/public_html/dist
